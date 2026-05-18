@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Prompt de Comando</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: #333333;
+            font-family: 'Consolas', 'Lucida Console', monospace;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            color: #CCCCCC;
+        }
+
+        .cmd-window {
+            width: 680px;
+            background-color: #0C0C0C;
+            border: 1px solid #454545;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+
+        .title-bar {
+            background-color: #FFFFFF;
+            color: #000000;
+            padding: 4px 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 12px;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            user-select: none;
+        }
+
+        .title-text {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .cmd-icon {
+            width: 14px;
+            height: 14px;
+            background: #000;
+            color: #FFF;
+            font-size: 9px;
+            font-family: monospace;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-weight: bold;
+            border-radius: 2px;
+        }
+
+        .window-controls {
+            display: flex;
+            gap: 15px;
+            font-size: 14px;
+            padding-right: 5px;
+            color: #555555;
+        }
+
+        .cmd-body {
+            padding: 10px;
+            font-size: 14px;
+            line-height: 1.2;
+        }
+
+        .game-container {
+            display: flex;
+            margin-top: 15px;
+            gap: 40px;
+        }
+
+        #board {
+            display: grid;
+            grid-template-rows: repeat(20, 18px);
+            grid-template-columns: repeat(10, 18px);
+            background-color: #0C0C0C;
+        }
+
+        .cell {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 14px;
+            height: 18px;
+            width: 18px;
+        }
+
+        .filled {
+            color: #CCCCCC;
+        }
+
+        .empty {
+            color: #1F1F1F;
+        }
+
+        /* Classe de animação para fazer a linha piscar 3 vezes e sumir */
+        .blink-row {
+            animation: terminalBlink 0.4s steps(2, start) 3;
+        }
+
+        @keyframes terminalBlink {
+            to { color: #0C0C0C; } /* Fica invisível (cor do fundo) alternadamente */
+        }
+
+        .sidebar {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .panel {
+            line-height: 1.4;
+        }
+
+        .cursor {
+            display: inline-block;
+            width: 8px;
+            height: 13px;
+            background-color: #CCCCCC;
+            vertical-align: middle;
+            margin-left: 2px;
+            animation: blink 1s infinite steps(1, start);
+        }
+
+        @keyframes blink {
+            50% { background-color: transparent; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="cmd-window">
+    <div class="title-bar">
+        <div class="title-text">
+            <div class="cmd-icon">_.</div>
+            Prompt de Comando - Leon_tetris.exe
+        </div>
+        <div class="window-controls">
+            <span>─</span>
+            <span>❑</span>
+            <span>✕</span>
+        </div>
+    </div>
+
+    <div class="cmd-body">
+        <p>Microsoft Windows [Versão 10.0.19045.4170]</p>
+        <p>(c) Microsoft Corporation. Todos os direitos reservados.</p>
+        <br>
+        <p>C:\Users\Lucas\Games\Tetris>tetris.exe --start</p>
+        
+        <div class="game-container">
+            <div id="board"></div>
+
+            <div class="sidebar">
+                <div class="panel">
+                    <p>C:\Config\Placar></p>
+                    <p>&gt; PONTOS: <span id="score">000000</span></p>
+                    <p>&gt; LINHAS: <span id="lines">0</span></p>
+                </div>
+
+                <div class="panel">
+                    <p>C:\Config\Controles></p>
+                    <p>&gt; Seta Esquerda  : Mover Esquerda</p>
+                    <p>&gt; Seta Direita   : Mover Direita</p>
+                    <p>&gt; Seta Cima      : Rotacionar</p>
+                    <p>&gt; Seta Baixo     : Acelerar</p>
+                    <p>&gt; Barra de Espaço: Pausar</p>
+                </div>
+
+                <div class="panel">
+                    <p>STATUS: <span id="status">EXECUTANDO</span><span class="cursor"></span></p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const BOARD_WIDTH = 10;
+    const BOARD_HEIGHT = 20;
+    const boardElement = document.getElementById('board');
+    const scoreElement = document.getElementById('score');
+    const linesElement = document.getElementById('lines');
+    const statusElement = document.getElementById('status');
+
+    let board = Array(BOARD_HEIGHT).fill().map(() => Array(BOARD_WIDTH).fill(0));
+    let score = 0;
+    let linesCleared = 0;
+    let gameOver = false;
+    let isPaused = false;
+    let isAnimating = false; 
+    let gameInterval;
+
+    const SHAPES = {
+        I: [[1, 1, 1, 1]],
+        J: [[1, 0, 0], [1, 1, 1]],
+        L: [[0, 0, 1], [1, 1, 1]],
+        O: [[1, 1], [1, 1]],
+        S: [[0, 1, 1], [1, 1, 0]],
+        T: [[0, 1, 0], [1, 1, 1]],
+        Z: [[1, 1, 0], [0, 1, 1]]
+    };
+
+    let currentPiece = { matrix: null, row: 0, col: 0 };
+
+    function createBoardDOM() {
+        boardElement.innerHTML = '';
+        for (let r = 0; r < BOARD_HEIGHT; r++) {
+            for (let c = 0; c < BOARD_WIDTH; c++) {
+                const cell = document.createElement('div');
+                cell.classList.add('cell', 'empty');
+                cell.id = `c-${r}-${c}`;
+                cell.textContent = ' . ';
+                boardElement.appendChild(cell);
+            }
+        }
+    }
+
+    function resetPiece() {
+        const keys = Object.keys(SHAPES);
+        const randomKey = keys[Math.floor(Math.random() * keys.length)];
+        currentPiece.matrix = SHAPES[randomKey];
+        currentPiece.row = 0;
+        currentPiece.col = Math.floor((BOARD_WIDTH - currentPiece.matrix[0].length) / 2);
+
+        if (checkCollision(currentPiece.matrix, currentPiece.row, currentPiece.col)) {
+            gameOver = true;
+            statusElement.textContent = "GAME_OVER";
+            clearInterval(gameInterval);
+        }
+    }
+
+    function draw() {
+        for (let r = 0; r < BOARD_HEIGHT; r++) {
+            for (let c = 0; c < BOARD_WIDTH; c++) {
+                const cell = document.getElementById(`c-${r}-${c}`);
+                
+                // Se a célula estiver na animação de piscar, a gente não mexe nela agora
+                if (cell.classList.contains('blink-row')) continue;
+
+                if (board[r][c] === 1) {
+                    cell.textContent = '[]';
+                    cell.className = 'cell filled';
+                } else {
+                    cell.textContent = ' . ';
+                    cell.className = 'cell empty';
+                }
+            }
+        }
+
+        if (!gameOver && currentPiece.matrix && !isAnimating) {
+            for (let r = 0; r < currentPiece.matrix.length; r++) {
+                for (let c = 0; c < currentPiece.matrix[r].length; c++) {
+                    if (currentPiece.matrix[r][c]) {
+                        const targetRow = currentPiece.row + r;
+                        const targetCol = currentPiece.col + c;
+                        if (targetRow >= 0 && targetRow < BOARD_HEIGHT && targetCol >= 0 && targetCol < BOARD_WIDTH) {
+                            const cell = document.getElementById(`c-${targetRow}-${targetCol}`);
+                            cell.textContent = '[]';
+                            cell.className = 'cell filled';
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    function checkCollision(matrix, nextRow, nextCol) {
+        for (let r = 0; r < matrix.length; r++) {
+            for (let c = 0; c < matrix[r].length; c++) {
+                if (matrix[r][c]) {
+                    let boardRow = nextRow + r;
+                    let boardCol = nextCol + c;
+                    if (boardCol < 0 || boardCol >= BOARD_WIDTH || boardRow >= BOARD_HEIGHT) return true;
+                    if (boardRow >= 0 && board[boardRow][boardCol]) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    function mergePiece() {
+        for (let r = 0; r < currentPiece.matrix.length; r++) {
+            for (let c = 0; c < currentPiece.matrix[r].length; c++) {
+                if (currentPiece.matrix[r][c]) {
+                    board[currentPiece.row + r][currentPiece.col + c] = 1;
+                }
+            }
+        }
+    }
+
+    function checkAndClearLines() {
+        let linesToClear = [];
+        
+        for (let r = 0; r < BOARD_HEIGHT; r++) {
+            if (board[r].every(value => value === 1)) {
+                linesToClear.push(r);
+            }
+        }
+
+        if (linesToClear.length > 0) {
+            isAnimating = true;
+            
+            // Faz os blocos [] daquela fileira piscarem alternando com o fundo
+            linesToClear.forEach(r => {
+                for (let c = 0; c < BOARD_WIDTH; c++) {
+                    const cell = document.getElementById(`c-${r}-${c}`);
+                    cell.className = 'cell filled blink-row';
+                }
+            });
+
+            // Aguarda o término das 3 piscadas (400ms por ciclo * 3 = 1200ms total) para sumir com elas
+            setTimeout(() => {
+                linesToClear.forEach(r => {
+                    board.splice(r, 1);
+                    board.unshift(Array(BOARD_WIDTH).fill(0));
+                });
+
+                const pointsTable = { 1: 100, 2: 300, 3: 500, 4: 800 }; 
+                score += pointsTable[linesToClear.length] || (linesToClear.length * 200);
+                
+                linesCleared += linesToClear.length;
+                scoreElement.textContent = String(score).padStart(6, '0');
+                linesElement.textContent = linesCleared;
+
+                // Remove a classe de animação para limpar o estado dos elementos HTML
+                linesToClear.forEach(r => {
+                    for (let c = 0; c < BOARD_WIDTH; c++) {
+                        document.getElementById(`c-${r}-${c}`).classList.remove('blink-row');
+                    }
+                });
+
+                isAnimating = false;
+                resetPiece();
+                draw();
+            }, 1200);
+        } else {
+            resetPiece();
+            draw();
+        }
+    }
+
+    function drop() {
+        if (gameOver || isPaused || isAnimating) return;
+        
+        if (!checkCollision(currentPiece.matrix, currentPiece.row + 1, currentPiece.col)) {
+            currentPiece.row++;
+            draw();
+        } else {
+            mergePiece();
+            checkAndClearLines();
+        }
+    }
+
+    function rotate(matrix) {
+        const N = matrix.length;
+        const M = matrix[0].length;
+        let newMatrix = Array(M).fill().map(() => Array(N).fill(0));
+        for (let r = 0; r < N; r++) {
+            for (let c = 0; c < M; c++) {
+                newMatrix[c][N - 1 - r] = matrix[r][c];
+            }
+        }
+        return newMatrix;
+    }
+
+    document.addEventListener('keydown', event => {
+        if (gameOver || isAnimating) return;
+        if (event.key === ' ') {
+            isPaused = !isPaused;
+            statusElement.textContent = isPaused ? "PAUSADO" : "EXECUTANDO";
+            return;
+        }
+        if (isPaused) return;
+
+        if (event.key === 'ArrowLeft') {
+            if (!checkCollision(currentPiece.matrix, currentPiece.row, currentPiece.col - 1)) currentPiece.col--;
+        } else if (event.key === 'ArrowRight') {
+            if (!checkCollision(currentPiece.matrix, currentPiece.row, currentPiece.col + 1)) currentPiece.col++;
+        } else if (event.key === 'ArrowDown') {
+            if (!checkCollision(currentPiece.matrix, currentPiece.row + 1, currentPiece.col)) currentPiece.row++;
+        } else if (event.key === 'ArrowUp') {
+            const rotated = rotate(currentPiece.matrix);
+            if (!checkCollision(rotated, currentPiece.row, currentPiece.col)) currentPiece.matrix = rotated;
+        }
+        draw();
+    });
+
+    createBoardDOM();
+    resetPiece();
+    draw();
+    gameInterval = setInterval(drop, 400);
+</script>
+</body>
+</html>
